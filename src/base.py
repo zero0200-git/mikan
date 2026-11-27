@@ -1181,139 +1181,166 @@ class Process:
 		checkInput = checkArg({
 			"input":args,
 			"context":[
-				{"var":"id", "type":str, "req":True},
-				{"var":"serie", "type":str, "req":True},
-				{"var":"provider", "type":str, "req":True}
+				{"var":"chapteruid", "type":str, "req":True}
 			]
 		})
 		if checkInput["status"]=="failed": raise Exception(checkInput["data"]["msg"])
-
 		status=""
+		chapterid = checkInput["data"]["normal"]["chapteruid"]
 
-		chapterdbq = self.base.queryDB(select=["chapter.series_uid as series","id","title","chapter","volume","tgroup","language","time","got"],table=["chapter"],where={"id":args["id"],"series":args["serie"]})
-		seriedbq = self.base.queryDB(select=["id","name","forcename","author","artist","h","plugin"],table=["series"],where={"id":args["serie"],"plugin":args["provider"]})
-		if len(chapterdbq) == 0:
-			status="Chapter not found in database"
-			return {"status":status}
-		if len(seriedbq) == 0:
-			status="Serie not found in database"
-			return {"status":status}
-		chapterdb = chapterdbq[0]
-		seriedb = seriedbq[0]
-		if seriedb["plugin"] in self.base.getInfo("provider"):
-			progressInfo = {
-				"id": chapterdb["id"],
-				"name": seriedb["name"] if seriedb["forcename"]==None or seriedb["forcename"]=="" else seriedb["forcename"],
-				"parent": seriedb["id"],
-				"provider": seriedb["plugin"],
-				"type": "chapter",
-				"status": "downloading",
-				"statusText": f"getting chapter {chapterdb['title']} info",
-				"progress": "0",
-				"subprogress": "0"
-			}
-			self.progress.updatelist(progressInfo)
-			settings = self.base.getInfo("settings")
-			location = settings["saveHDir"] if seriedb["h"]==True else settings["saveDir"]
-			format = settings["hSaveName"] if seriedb["h"]==True else settings["saveName"]
-			author = [a["name"] for a in self.base.queryDB(select=["name"],table=["author"],where={"id":seriedb["author"].split(",")})] if seriedb["artist"] != "" else []
-			artist = [a["name"] for a in self.base.queryDB(select=["name"],table=["author"],where={"id":seriedb["artist"].split(",")})] if seriedb["artist"] != "" else []
-			chapter = {
-				"provider": seriedb["plugin"],
-				"serie_id": seriedb["id"],
-				"provider": seriedb["plugin"],
-				"author": ",".join(author),
-				"artist": ",".join(artist),
-				"group": ",".join(g["name"] for g in self.base.queryDB(select=["name"],table=["tgroup"],where={"id":chapterdb["tgroup"].split(",")},whereopt="or")) if chapterdb["tgroup"] != "" else "",
-				"authors_artists": ",".join(author + artist),
-				"serie_original": seriedb["name"],
-				"serie_force": seriedb["forcename"] if seriedb["forcename"] != None else "",
-				"serie": seriedb["name"] if seriedb["forcename"] == None or seriedb["forcename"] == "" else seriedb["forcename"],
-				"serie_id": seriedb["id"] if seriedb["id"] != None else "",
-				"volume": chapterdb["volume"] if chapterdb["volume"] != None else "0",
-				"chapter": chapterdb["chapter"] if chapterdb["chapter"] != None else "0",
-				"title": chapterdb["title"] if chapterdb["title"] != None else "",
-				"lang_short": chapterdb["language"]
-			}
+		chapterdb = self.base.queryDB(
+			select=["uid","series_uid","title","chapter","volume","language","chapter_ref.plugin AS plugin","chapter_ref.ext_id AS ext_id"],
+			table=["chapter" " LEFT JOIN chapter_ref ON chapter_ref.chapter_uid=chapter.uid"],
+			where={"uid":chapterid}
+		)
+		if len(chapterdb)>0:
+			for cdb in chapterdb:
+				seriesdb = self.base.queryDB(
+					select=["uid","name","forcename","h"],
+					table=["series"],
+					where={"uid":cdb["series_uid"]}
+				)
+				if len(seriesdb)>0:
+					sdb = seriesdb[0]
+					chapteruid = cdb["uid"]
+					seriesuid = sdb["uid"]
+					if cdb["plugin"] in self.base.getInfo("provider"):
+						progressInfo = {
+							"id": chapteruid,
+							"name": sdb["name"] if sdb["forcename"]==None or sdb["forcename"]=="" else sdb["forcename"],
+							"parent": seriesuid,
+							"provider": cdb["plugin"],
+							"type": "chapter",
+							"status": "downloading",
+							"statusText": f"getting chapter{" "+cdb['title'] if cdb['title']!=None or cdb['title']!="" else ""} info",
+							"progress": "0",
+							"subprogress": "0"
+						}
+						self.progress.updatelist(progressInfo)
+						
+						settings = self.base.getInfo("settings")
+						location = settings["saveHDir"] if sdb["h"]==True else settings["saveDir"]
+						format = settings["hSaveName"] if sdb["h"]==True else settings["saveName"]
+						author = [a["name"] for a in self.base.queryDB(
+							select=["author.name AS name"],
+							table=["series_author" " LEFT JOIN author ON author.uid=series_author.author_uid"],
+							where={"series_uid":seriesuid,"role":"author"}
+						)]
+						artist = [a["name"] for a in self.base.queryDB(
+							select=["author.name AS name"],
+							table=["series_author" " LEFT JOIN author ON author.uid=series_author.author_uid"],
+							where={"series_uid":seriesuid,"role":"artist"}
+						)]
+						tgroup = [g["name"] for g in self.base.queryDB(
+							select=["tgroup.name AS name"],
+							table=["chapter_tgroup" " LEFT JOIN tgroup ON tgroup.uid=chapter_tgroup.tgroup_uid"],
+							where={"chapter_uid":chapteruid},
+							whereopt="OR"
+						)]
 
-			progressInfo.update({
-				"statusText": f"downloading {chapter['title']} info",
-				"progress": "20",
-				"subprogress": "100"
-			})
-			self.progress.updatelist(progressInfo)
-			mod = Plugins(self.logged)
-			mod.loadModule(args["provider"], logged=self.logged)
-			img = mod.getChapterImg(args["id"])
+						chapterData = {
+							"provider": cdb["plugin"],
+							"serie_id": seriesuid,
+							"author": ",".join(author),
+							"artist": ",".join(artist),
+							"group": ",".join(tgroup),
+							"authors_artists": ",".join(author + artist),
+							"serie_original": sdb["name"],
+							"serie_force": sdb["forcename"] if sdb["forcename"] != None else "",
+							"serie": sdb["name"] if sdb["forcename"] == None or sdb["forcename"] == "" else sdb["forcename"],
+							"serie_id": seriesuid if seriesuid != None else "",
+							"volume": cdb["volume"] if cdb["volume"] != None else "0",
+							"chapter": cdb["chapter"] if cdb["chapter"] != None else "0",
+							"title": cdb["title"] if cdb["title"] != None else "",
+							"lang_short": cdb["language"]
+						}
 
-			if len(img) == 0:
-				progressInfo.update({
-					"status": "failed",
-					"statusText": f"failed to download {chapter['title']} (no data)",
-					"progress": "100",
-					"subprogress": "100"
-				})
-				self.progress.updatelist(progressInfo)
-				status = f"failed to download {chapter['title']} (no data)"
-				return {"status":status}
-
-			imgLenth = len(img)
-			imgPerPrecentFt = 1/imgLenth
-			for image in img:
-				progressInfo.update({
-					"statusText": f"downloading chapter {chapter['title']} page {image["page"]}/{len(img)}",
-					"progress": str(round(((image["page"]-1)/len(img))*80+20,2)),
-					"subprogress": str(round(((image["page"]-1)/len(img))*100,2))
-				})
-				self.progress.updatelist(progressInfo)
-				chapter["page"] = image["page"]
-				chapter["extension"] = image["extension"]
-				chapter["time"] = datetime.fromisoformat(datetime.now().isoformat()).strftime('%Y-%m-%d %H:%M:%S')
-				def percentCall(data):
-					checkInput = checkArg({
-						"input":args,
-						"context":[{"var":"percent", "type":str, "req":True}]
-					})
-					if checkInput["status"]=="success":
 						progressInfo.update({
-							"subprogress": (image["page"]/len(img))*100 + checkInput["normal"]["percent"],
+							"statusText": f"downloading {chapterData['title']} info",
+							"progress": "20",
+							"subprogress": "100"
 						})
 						self.progress.updatelist(progressInfo)
+						mod = Plugins(self.logged)
+						mod.loadModule(chapterData["provider"], logged=self.logged)
+						img = mod.getChapterImg(cdb["ext_id"])
+						
+						if len(img) == 0:
+							progressInfo.update({
+								"status": "failed",
+								"statusText": f"failed to download {chapterData['title']} (no data)",
+								"progress": "100",
+								"subprogress": "100"
+							})
+							self.progress.updatelist(progressInfo)
+							status = f"failed to download {chapterData['title']} (no data)"
+							self.logged(status)
+						else:
+							imgLenth = len(img)
+							imgPerPrecentFt = 1/imgLenth
 
-				requestPage = self.base.downloadPage(url=image["url"], location=self.base.customFormat(location+format, **chapter), progressCallback=percentCall)
-				if "callback" in image and isinstance(image["callback"],Callable):
-					def run_callback():
-						try:
-							image["callback"](requestPage)
-						except Exception as e:
-							self.logged(f"Callback error: {e}")
-					callbackThread = threading.Thread(target=run_callback, daemon=True)
-					callbackThread.start()
-					callbackThread.join(timeout=5)
-					if callbackThread.is_alive():
-						self.logged(f"Callback timeout after 5 seconds")
-				if requestPage["status"] != 200:
-					self.logged(f"Download {chapter['serie']} - chapter {chapter['chapter']} failed. (page:{image["page"]} url:{image["url"]})")
-					progressInfo.update({
-						"status": "failed",
-						"statusText": f"download chapter {chapter['title']} failed (page:{image["page"]})",
-						"progress": "100",
-					})
-					self.progress.updatelist(progressInfo)
-					status = f"failed to download {chapter['title']} (not ok)"
-					return {"status":status}
-			self.base.updateDB(table=["chapter"], values={"got":1}, where={"id":chapterdb["id"]})
-			self.logged(f"Download {chapter['serie']} - chapter {chapter['chapter']} success.")
-			progressInfo.update({
-				"status": "done",
-				"statusText": f"download chapter {chapter['title']} success",
-				"progress": "100",
-				"subprogress": "100"
-			})
-			self.progress.updatelist(progressInfo)
-			status = f"download chapter {chapter['title']} success"
+							for image in img:
+								progressInfo.update({
+									"statusText": f"downloading chapter {chapterData['title']} page {image["page"]}/{len(img)}",
+									"progress": str(round(((image["page"]-1)/len(img))*80+20,2)),
+									"subprogress": str(round(((image["page"]-1)/len(img))*100,2))
+								})
+								self.progress.updatelist(progressInfo)
+								chapterData["page"] = image["page"]
+								chapterData["extension"] = image["extension"]
+								chapterData["time"] = datetime.fromisoformat(datetime.now().isoformat()).strftime('%Y-%m-%d %H:%M:%S')
+								def percentCall(data):
+									checkInput = checkArg({
+										"input":args,
+										"context":[{"var":"percent", "type":str, "req":True}]
+									})
+									if checkInput["status"]=="success":
+										progressInfo.update({
+											"subprogress": (image["page"]/len(img))*100 + checkInput["normal"]["percent"],
+										})
+										self.progress.updatelist(progressInfo)
+							
+								requestPage = self.base.downloadPage(url=image["url"], location=self.base.customFormat(location+format, **chapterData), progressCallback=percentCall)
+								if "callback" in image and isinstance(image["callback"],Callable):
+									def run_callback():
+										try:
+											image["callback"](requestPage)
+										except Exception as e:
+											self.logged(f"Callback error: {e}")
+									callbackThread = threading.Thread(target=run_callback, daemon=True)
+									callbackThread.start()
+									callbackThread.join(timeout=5)
+									if callbackThread.is_alive():
+										self.logged(f"Callback timeout after 5 seconds")
+								if requestPage["status"] != 200:
+									self.logged(f"Download {chapterData['serie']} - chapter {chapterData['chapter']} failed. (page:{image["page"]} url:{image["url"]})")
+									progressInfo.update({
+										"status": "failed",
+										"statusText": f"download chapter {chapterData['title']} failed (page:{image["page"]})",
+										"progress": "100",
+									})
+									self.progress.updatelist(progressInfo)
+									status = f"failed to download {chapterData['title']} (not ok)"
+									return {"status":status}
+							self.base.updateDB(table=["chapter"], values={"got":1}, where={"uid":chapteruid})
+							self.logged(f"Download {chapterData['serie']} - chapter {chapterData['chapter']} success.")
+							progressInfo.update({
+								"status": "done",
+								"statusText": f"download chapter {chapterData['title']} success",
+								"progress": "100",
+								"subprogress": "100"
+							})
+							self.progress.updatelist(progressInfo)
+							status = f"download chapter {chapterData['title']} success"
+					else:
+						status = "not valid provider "+cdb["plugin"]
+						self.logged(status)
+				else:
+					status = "not found series "+cdb["series_uid"]
+					self.logged(status)
 		else:
-			status = "Not valid provider"
+			status = "not found chapter "+chapterid
+			self.logged(status)
 		return {"status":status}
 
 	def markGroupsProp(self, args:dict) -> dict:

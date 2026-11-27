@@ -417,7 +417,7 @@ if(arg["value"]!=""){
 			name:"Download chapter",
 			func:()=>{
 				log("tableAction act:"+"dlchapter"+" val:"+e["chapterid"],true);
-				fetchApiData({type:"dlchapter",valueObj:{type:"dlchapter",id:e["chapterid"],serie:e["serieid"],provider:e["provider"]}})
+				fetchApiData({type:"dlchapter",valueObj:{type:"dlchapter",chapteruid:e["chapterid"]}})
 			}
 		},
 		{
