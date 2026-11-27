@@ -189,9 +189,10 @@ class SecureHTTPRequestHandler(SimpleHTTPRequestHandler):
 				return
 
 		if self.path == '/':
-			self.send_response(200)
+			self.send_response(301)
 			self.send_header('Content-type', 'application/json')
 			self.send_header('Access-Control-Allow-Origin', '*')
+			self.send_header('Location', './web')
 			self.end_headers()
 			self.wfile.write(b'{"message": "Mikan web API"}')
 			return
@@ -265,7 +266,35 @@ class SecureHTTPRequestHandler(SimpleHTTPRequestHandler):
 
 		queryParams = parse_qs(urlparse(self.path).query)
 		queryType = ",".join(queryParams["type"]) if "type" in queryParams else "na"
-		validType = ["ping","search","knownseries","knownserieschapter","knowngroups","getsettings","updateserie","setsettings","addserie","dllast","updatechapter","updateanddllast","updatecover","dlchapter","processqueue","processfailedqueue","stopqueue","clearqueue","cleardonequeue","clearcache","updateallserieschapter","getproviderlist","stop","restart"]
+		validType = [
+			"ping",
+			"search",
+			"knownseries",
+			"knownserieschapter",
+			"knowngroups",
+			"getsettings",
+			"updateserie",
+			"setsettings",
+			"addserie",
+			"dllast",
+			"updatechapter",
+			"updateanddllast",
+			"updatecover",
+			"dlchapter",
+			"processqueue",
+			"processfailedqueue",
+			"stopqueue",
+			"clearqueue",
+			"cleardonequeue",
+			"clearcache",
+			"updateallserieschapter",
+			"getproviderlist",
+			"stop",
+			"restart",
+			"deletechapter",
+			"deleteseries",
+			"setbg"
+		]
 		if self.path.startswith('/api') and self.authenticate() and queryType in validType:
 			self.send_response(200)
 			self.send_header('Content-type', 'application/json')
@@ -442,6 +471,10 @@ class SecureHTTPRequestHandler(SimpleHTTPRequestHandler):
 			responseData["data"] = mdmain.processQueue()
 		elif "processfailedqueue" == requestType:
 			responseData["data"] = mdmain.processQueue(failed=True)
+		elif "deletechapter" == requestType:
+			responseData["data"] = mdmain.deleteChapter(data)
+		elif "deleteseries" == requestType:
+			responseData["data"] = mdmain.deleteSeries(data)
 		elif "stopqueue" == requestType:
 			base.setQueueStop(True)
 			responseData["data"] = {"status": "stop_requested"}

@@ -95,3 +95,8 @@ class MDMain:
 	def processQueue(self,failed=False):
 		return Process(logged=self.logged).processQueue(failed)
 
+	def deleteChapter(self,args):
+		return Process(logged=self.logged).deleteChapter(args)
+
+	def deleteSeries(self,args):
+		return Process(logged=self.logged).deleteSeries(args)

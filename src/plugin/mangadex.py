@@ -77,7 +77,7 @@ class mangadex(Plugin):
 		fname = self._getSeriesName({"seriesid":serieid})
 		if fname:
 			out["serie"] = fname["name"]
-			out["serie_force"] = fname["forceName"]
+			out["serie_force"] = fname["forcename"]
 
 		for req in manga["relationships"]:
 			if req["type"] == "author":
@@ -110,10 +110,10 @@ class mangadex(Plugin):
 		alchplimit = 100
 		alchptotal = 0
 		allChapter = []
-		lang = base.getInfo("settings")["languages"].split(",")
+		lang = self._getSelectChapterLanguage()
 
 		query = {"limit":[alchplimit], "offset":[alchpoffset], "includes[]":["scanlation_group"], "contentRating[]":["safe","suggestive","erotica","pornographic"]}
-		if len(lang) > 1: query["translatedLanguage[]"] = lang
+		if len(lang) > 0: query["translatedLanguage[]"] = lang
 		url = urllib.parse.urlparse(self.url["api"])._replace(path="/manga/"+serieid+"/feed")
 
 		while alchp == False:

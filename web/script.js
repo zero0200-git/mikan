@@ -160,151 +160,6 @@ if(["knownseries","search","knowngroups"].includes(arg["page"])){
 else if(arg["page"]=="settings"){showSettings()}
 else if(arg["page"]=="progress"){showProgress()}
 }
-/* async function formWindow(arg){
-let def = {
-	location: document.body,
-	title: "title",
-	id: "form",
-	form: [
-		{
-			id: "input",
-			type: "text",
-			value: "",
-			name: "",
-			disable: false
-		}
-	]
-};
-let out = {status:"", data:{}};
-
-let checkInput = checkArg({
-	input:arg,
-	context:[
-		{var:"id", type:"string", def:"formWindow"},
-		{var:"location", type:"object", def:(document.body)},
-		{var:"title", type:"string"},
-		{var:"form", type:"array", req:true}
-	]
-});
-if(checkInput["status"]=="failed"){
-	throw new Error(checkInput["data"]["msg"]);
-}
-arg=checkInput["data"]["normal"];
-
-document.querySelectorAll(".formContainer.form[data-id='"+arg["id"]+"'").forEach(e=>e.cancel());
-
-const title = document.createElement("div");
-const form = document.createElement("form");
-const inputData = document.createElement("div");
-const action = document.createElement("div");
-const actionConfirm = document.createElement("button");
-const actionCancel = document.createElement("button");
-
-form.classList.add("formContainer");
-title.classList.add("title");
-form.classList.add("form");
-inputData.classList.add("inputData");
-action.classList.add("action");
-form.classList.add("center");
-
-
-form.dataset.id = arg["id"];
-title.innerHTML = arg["title"];
-actionConfirm.innerHTML = "Confirm";
-actionConfirm.type = "submit";
-actionCancel.innerHTML = "Cancel";
-
-form.style.width="0";
-form.style.padding="0";
-form.style.border="none";
-form.style.pointerEvents="none";
-
-setTimeout(()=>{
-form.style.width="";
-form.style.padding="";
-form.style.border="";
-form.style.pointerEvents="";
-},40);
-
-form.append(title);
-form.append(inputData);
-action.append(actionConfirm,actionCancel);
-form.append(action);
-document.body.append(form);
-
-form.method = "dialog";
-let formInput = [];
-for(let i of arg["form"]){
-	const k = Object.keys(i);
-	let input = document.createElement("input");
-	const inputLabel = document.createElement("label");
-	input.type = i["type"];
-	input.dataset.id = i["id"];
-	if(k.includes("name")){inputLabel.innerHTML = i["name"]+": "}
-	if(k.includes("disable")){input.disabled = i["disable"]}
-	if(k.includes("value")){input.value = i["value"]}
-	if(k.includes("value")&&i["type"]=="checkbox"){input.checked = Boolean(i["value"])}
-	if(k.includes("value")&&i["type"]=="select"){
-		input = document.createElement("select");
-		input.dataset.id = i["id"];
-		const option = i["value"].split(",");
-		for (let o=0; o<option.length;o++) {
-			const selectOption = document.createElement("option");
-			selectOption.value = option[o];
-			selectOption.innerHTML = option[o];
-			input.append(selectOption);
-		}
-	}
-	inputLabel.append(input);
-	inputData.append(inputLabel);
-	formInput.push(input);
-	await new Promise(s => setTimeout(s, 40));
-}
-
-
-return new Promise((resolve) => {
-	form.addEventListener("submit", () => {
-		out["status"] = "success";
-		for (let i of formInput){
-			out["data"][i.dataset.id] = i.value;
-			if(i.type=="checkbox"){out["data"][i.dataset.id] = i.checked}
-		}
-		resolve(out);
-		form.classList.add("remove");
-		setTimeout(()=>{form.remove()},400);
-	});
-	actionConfirm.addEventListener("click", () => {
-		out["status"] = "success";
-		for (let i of formInput){
-			out["data"][i.dataset.id] = i.value;
-			if(i.type=="checkbox"){out["data"][i.dataset.id] = i.checked}
-		}
-		resolve(out);
-		form.classList.add("remove");
-		setTimeout(()=>{form.remove()},400);
-	});
-	actionCancel.addEventListener("click", () => {
-		out["status"] = "failed";
-		for (let i of formInput){
-			out["data"][i.dataset.id] = i.value;
-			if(i.type=="checkbox"){out["data"][i.dataset.id] = i.checked}
-		}
-		resolve(out);
-		form.classList.add("remove");
-		setTimeout(()=>{form.remove()},400);
-	});
-	form.cancel = () => {
-		out["status"] = "failed";
-		for (let i of formInput){
-			out["data"][i.dataset.id] = i.value;
-			if(i.type=="checkbox"){out["data"][i.dataset.id] = i.checked}
-		}
-		resolve(out);
-		form.classList.add("remove");
-		setTimeout(()=>{form.remove()},400);
-	};
-});
-} */
 /**
  * @param {{data?: any[], link?: boolean, action?: object, moreaction?: object}} arg
  * @returns {none}
@@ -565,6 +420,13 @@ if(arg["value"]!=""){
 				fetchApiData({type:"dlchapter",valueObj:{type:"dlchapter",id:e["chapterid"],serie:e["serieid"],provider:e["provider"]}})
 			}
 		},
+		{
+			name:"Delete chapter",
+			func:()=>{
+				log("tableAction act:"+"deletechapter"+" val:"+e["chapterid"],true);
+				fetchApiData({type:"deletechapter",valueObj:{type:"deletechapter",chapteruid:e["chapterid"]}})
+			}
+		},
 	];return e});
 	displayTable({data:mikan.tableData})
 }else{
@@ -607,9 +469,9 @@ if(arg["value"]!=""){
 		{
 			name:"Force save serie name",
 			func: async ()=>{
-				log("tableAction act:"+"forceName"+" val:"+e["serieid"],true);
+				log("tableAction act:"+"forcename"+" val:"+e["serieid"],true);
 				const info = await formWindow({title:"Force use name", form:[{id:"name",name:"force name",type:"text"}]})
-				if(info["status"]=="success"){fetchApiData({requestType:"post",type:"updateforcename",valueObj:{seriesid:e["serieid"],forceName:info["data"]["name"]}})}
+				if(info["status"]=="success"){fetchApiData({requestType:"post",type:"updateforcename",valueObj:{seriesid:e["serieid"],forcename:info["data"]["name"]}})}
 			}
 		},
 		{
@@ -618,6 +480,20 @@ if(arg["value"]!=""){
 				log("tableAction act:"+"markH"+" val:"+e["serieid"],true);
 				const markValue = await formWindow({title:"H",form:[{id:"markh",name:"h",type:"checkbox",value:e["h"]=="true"?true:false}]});
 				if(markValue["status"]=="success"){await fetchApiData({requestType:"post",type:"markh",valueObj:{seriesid:e["serieid"],h: markValue["data"]["markh"]}});checkPage()}
+			}
+		},
+		{
+			name:"Delete series",
+			func:()=>{
+				log("tableAction act:"+"deleteseries"+" val:"+e["serieid"],true);
+				fetchApiData({type:"deleteseries",valueObj:{type:"deleteseries",seriesuid:e["serieid"]}})
+			}
+		},
+		{
+			name:"Set series cover as background",
+			func:()=>{
+				log("tableAction act:"+"setbg"+" val:"+e["serieid"],true);
+				fetchApiData({type:"setsettings",valueObj:{type:"setsettings",value:JSON.stringify([{"id":"appBGCover","value":e["serieid"]}])}})
 			}
 		},
 	];return e});

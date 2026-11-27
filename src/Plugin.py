@@ -55,15 +55,27 @@ class Plugin(PluginTemplate):
 		input=checkInput["data"]["normal"]
 
 		seriesdb = Base().queryDB(
-			select=["series.name AS name","series.forceName AS forceName"],
+			select=["series.name AS name","series.forcename AS forcename"],
 			table=["series_ref LEFT JOIN series ON series.uid = series_ref.series_uid"],
 			where={"series_ref.ext_id":input["seriesid"], "series_ref.plugin":self.name}
 		)
-		out = {"name":"","forceName":"","originalName":""}
+		out = {"name":"","forcename":"","originalName":""}
 		if len(seriesdb)>0:
 			out["name"] = seriesdb[0]["name"]
 			out["originalName"] = seriesdb[0]["name"]
-			out["forceName"] = seriesdb[0]["forceName"]
-			if seriesdb[0]["forceName"] != None and seriesdb[0]["forceName"] != "":
-				out["name"] = seriesdb[0]["forceName"]
+			out["forcename"] = seriesdb[0]["forcename"]
+			if seriesdb[0]["forcename"] != None and seriesdb[0]["forcename"] != "":
+				out["name"] = seriesdb[0]["forcename"]
 		return out
+
+	def _getSelectTitleLanguage(self) -> list:
+		settings = Base().getInfo("settings")
+		langstr :str= settings["titleLanguages"]
+		lang = [l.strip() for l in langstr.split(",") if l.strip()]
+		return lang
+
+	def _getSelectChapterLanguage(self) -> list:
+		settings = Base().getInfo("settings")
+		langstr :str= settings["languages"]
+		lang = [l.strip() for l in langstr.split(",") if l.strip()]
+		return lang
