@@ -1,6 +1,7 @@
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import ipaddress
 import signal
+import socket
 from socketserver import ThreadingMixIn
 import ssl
 import base64
@@ -293,7 +294,8 @@ class SecureHTTPRequestHandler(SimpleHTTPRequestHandler):
 			"restart",
 			"deletechapter",
 			"deleteseries",
-			"setbg"
+			"setbg",
+			"dlqchapter"
 		]
 		if self.path.startswith('/api') and self.authenticate() and queryType in validType:
 			self.send_response(200)
@@ -475,6 +477,8 @@ class SecureHTTPRequestHandler(SimpleHTTPRequestHandler):
 			responseData["data"] = mdmain.deleteChapter(data)
 		elif "deleteseries" == requestType:
 			responseData["data"] = mdmain.deleteSeries(data)
+		elif "dlqchapter" == requestType:
+			responseData["data"] = mdmain.addChapterToQueue(data)
 		elif "stopqueue" == requestType:
 			base.setQueueStop(True)
 			responseData["data"] = {"status": "stop_requested"}
@@ -498,8 +502,47 @@ class SecureHTTPRequestHandler(SimpleHTTPRequestHandler):
 		return responseData
 
 
+class HTTPRedirectHandler(SimpleHTTPRequestHandler):
+	def redirect(self):
+		host = self.headers.get("Host")
+		if not host or "\r" in host or "\n" in host:
+			self.send_error(400, "Missing or invalid Host header")
+			return
+
+		target = self.path
+		if not target.startswith("/") or target.startswith("//"):
+			target = "/"
+
+		self.send_response(308)
+		self.send_header("Location", f"https://{host}{target}")
+		self.send_header("Content-Length", "0")
+		self.send_header("Connection", "close")
+		self.end_headers()
+		self.close_connection = True
+
+	do_GET = redirect
+	do_HEAD = redirect
+	do_POST = redirect
+
+
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
 	daemon_threads = True
+
+	def get_request(self):
+		request, client_address = super().get_request()
+		first_byte = request.recv(1, socket.MSG_PEEK)
+		if first_byte == b"\x16":
+			request = self.tls_context.wrap_socket(request, server_side=True)
+		return request, client_address
+
+	def finish_request(self, request, client_address):
+		handler = (
+			SecureHTTPRequestHandler
+			if isinstance(request, ssl.SSLSocket)
+			else HTTPRedirectHandler
+		)
+		handler(request, client_address, self)
+
 	def restartServer(self):
 		loggedLocal("Restart requested... shutting down.")
 		
@@ -526,13 +569,13 @@ def startServer():
 		loggedLocal("certificate path: ", svCert)
 		loggedLocal("certificate key path: ", svCertKey)
 		context.load_cert_chain(certfile=svCert, keyfile=svCertKey)
+		httpd.tls_context = context
 		
 		base.checkDB()
 		global userList,progress
 		userList = json.loads(base.getInfo("settings")["webUser"])
 		progress = base.getInfo("progress")
 
-		httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
 		Log.web = True
 		Progress.web = True
 		progress.send(progress.to_dict())

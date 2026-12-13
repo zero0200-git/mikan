@@ -454,6 +454,8 @@ svg {
 	max-height: 0;
 	border-radius: var(--round);
 	pointer-events: none;
+	box-shadow: 0 0 2rem 2rem var(--backgroundEle);
+	visibility: hidden;
 }
 #form.active {
 	bottom: 0;
@@ -464,6 +466,7 @@ svg {
 	max-height: 100vh;
 	border-radius: 0;
 	pointer-events: auto;
+	visibility: visible;
 }
 .progressCon{
 	background: #333;
@@ -493,6 +496,7 @@ svg {
 #progress .progressCon > .progress{
 	font-size: 1rem;
 	line-height: 2rem;
+	transition-duration: 0.1s;
 }
 #progress{
 	height: calc((var(--padding)*2) + 2rem);

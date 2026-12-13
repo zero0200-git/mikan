@@ -421,6 +421,13 @@ if(arg["value"]!=""){
 			}
 		},
 		{
+			name:"Add chapter to download queue",
+			func:()=>{
+				log("tableAction act:"+"dlqchapter"+" val:"+e["chapterid"],true);
+				fetchApiData({type:"dlqchapter",valueObj:{type:"dlqchapter",chapteruid:e["chapterid"]}})
+			}
+		},
+		{
 			name:"Delete chapter",
 			func:()=>{
 				log("tableAction act:"+"deletechapter"+" val:"+e["chapterid"],true);
@@ -857,18 +864,29 @@ globalThis.load1st = ()=>{
 	serverEvent()
 }
 globalThis.checklogin1st = async() => {
-	try{
-		if(localStorage.getItem("token")!=null) {
-			let r = await fetch(mikan["server"]+'/api?type=ping', {
-			headers: {'Authorization': `Bearer ${JSON.parse(localStorage.getItem("token"))}`}
-			});
-			if(r.status == 200){mikan.login = true; load1st(); document.querySelector(".loginlogout").classList.add("login")}
-			else if(r.status == 401){log("Login token not valid, Please try login again."); document.querySelector("#login").click()}
-			else{log("Cannot connect to server.")}
-		}
-	}catch{
-		log("Login token corrupt, Please try login again.")
+	const storedToken = localStorage.getItem("token");
+	if(storedToken == null) return;
+
+	let token;
+	try {
+		token = JSON.parse(storedToken);
+	} catch(e) {
+		console.error(e);
+		log("Login token corrupt, Please try login again.");
 		document.querySelector("#login").click();
+		return;
+	}
+
+	try {
+		let r = await fetch(mikan["server"]+'/api?type=ping', {
+			headers: {'Authorization': `Bearer ${token}`}
+		});
+		if(r.status == 200){mikan.login = true; load1st(); document.querySelector(".loginlogout").classList.add("login")}
+		else if(r.status == 401){log("Login token not valid, Please try login again."); document.querySelector("#login").click()}
+		else{log("Cannot connect to server.")}
+	} catch(e) {
+		console.error(e);
+		log("Cannot reach the server. Check that it is running and the HTTPS connection is trusted.");
 	}
 };
 

@@ -100,3 +100,6 @@ class MDMain:
 
 	def deleteSeries(self,args):
 		return Process(logged=self.logged).deleteSeries(args)
+
+	def addChapterToQueue(self,args):
+		return Process(logged=self.logged).addChapterToQueue(args)

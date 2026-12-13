@@ -2,6 +2,7 @@ import base64
 from collections.abc import Callable
 import configparser
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 import hashlib
 import hmac
@@ -202,6 +203,9 @@ class Progress:
 		return repr(self._data)
 
 class Base:
+	_downloadRateLimitList = {}
+	_downloadRateLimitLock = threading.Condition()
+
 	_availableInfo = ["scriptLocation","version","configFile","config","settings","userList","clients","progress","provider","headers","headersPost","queueStopFlag","queueStopLock","runningQueue"]
 	_availableInfoReq = {"configFile":["scriptLocation"],"userList":["settings"],"headers":["version"],"headersPost":["headers"]}
 	_baseVars = {}
@@ -247,7 +251,7 @@ class Base:
 					if "provider" == v:
 						Base._baseVars[v] = Plugins().getPluginList()
 					if "headers" == v:
-						Base._baseVars[v] = {'User-Agent': f'mikan/{Base._baseVars["version"]}; ({sys.platform})'}
+						Base._baseVars[v] = {'User-Agent': f'mikan/{Base._baseVars["version"]} ({sys.platform}; https://github.com/zero0200-git/mikan)'}
 					if "headersPost" == v:
 						h = Base._baseVars["headers"].copy()
 						h.update({'Content-Type': 'application/json'})
@@ -339,7 +343,72 @@ class Base:
 			logged(f"request: {url} error")
 		return r
 
-	def downloadPage(self, url:str, location:str, progressCallback:Callable|None=None) -> dict:
+	def downloadPage(self, url:str, location:str, progressCallback:Callable|None=None, limit:int|dict|None=None, _retry:int=0) -> dict:
+		limitConfig = None
+		if limit is not None:
+			host = urllib.parse.urlparse(url).netloc
+			if type(limit) is int:
+				limitConfig = {"limitname":host,"limitnum":limit,"limittime":60,"limithead":True}
+			elif isinstance(limit, dict):
+				limitConfig = {
+					"limitname":limit.get("limitname", host),
+					"limitnum":limit.get("limitnum", limit.get("limit", 5)),
+					"limittime":limit.get("limittime", 60),
+					"limithead":limit.get("limithead", True)
+				}
+			else:
+				raise TypeError("limit must be an integer, a dictionary, or None")
+			if not isinstance(limitConfig["limitname"], str) or limitConfig["limitname"] == "":
+				raise ValueError("limitname must be a non-empty string")
+			if not isinstance(limitConfig["limitnum"], int) or limitConfig["limitnum"] <= 0:
+				raise ValueError("limitnum must be a positive integer")
+			if not isinstance(limitConfig["limittime"], (int, float)) or limitConfig["limittime"] <= 0:
+				raise ValueError("limittime must be greater than zero")
+			if not isinstance(limitConfig["limithead"], bool):
+				raise TypeError("limithead must be a boolean")
+
+		def decreaseRateLimitCount(limitname):
+			with Base._downloadRateLimitLock:
+				state = Base._downloadRateLimitList.get(limitname)
+				if state is not None:
+					state["count"] = max(0, state["count"] - 1)
+					Base._downloadRateLimitLock.notify_all()
+
+		def recordRateLimitHeaders(status, responseHeaders):
+			if limitConfig is None:
+				return
+			headerMap = {str(key).lower(): value for key, value in responseHeaders.items()} if responseHeaders else {}
+			try:
+				rateLimit = int(headerMap.get("x-ratelimit-limit", 1))
+				rateLimitRemaining = int(headerMap.get("x-ratelimit-remaining", 1))
+			except (TypeError, ValueError):
+				rateLimit, rateLimitRemaining = 1, 1
+			shouldWait = status == 429 or (limitConfig["limithead"] and ((rateLimit > 3 and rateLimitRemaining < 2) or (rateLimit <= 3 and rateLimitRemaining < 1)))
+			if not shouldWait:
+				return
+			nextRequest = time.time() + limitConfig["limittime"]
+			retryAfter = headerMap.get("x-ratelimit-retry-after")
+			if retryAfter is not None:
+				try:
+					retryAt = float(retryAfter)
+					now = time.time()
+					nextRequest = retryAt if retryAt > now else now + max(0, retryAt)
+				except (TypeError, ValueError):
+					pass
+			elif "retry-after" in headerMap:
+				try:
+					nextRequest = time.time() + float(headerMap["retry-after"])
+				except (TypeError, ValueError):
+					try:
+						nextRequest = parsedate_to_datetime(headerMap["retry-after"]).timestamp()
+					except (TypeError, ValueError, OverflowError):
+						pass
+			with Base._downloadRateLimitLock:
+				state = Base._downloadRateLimitList.get(limitConfig["limitname"])
+				if state is not None:
+					state["next"] = max(state["next"], nextRequest)
+				Base._downloadRateLimitLock.notify_all()
+
 		speedUnit = ["B","KB","MB","GB","TB","PB"]
 		speed = 0
 		speedUC = 0
@@ -347,6 +416,25 @@ class Base:
 		headers = self.getInfo("headers")
 		out = {}
 		if location != "" and url != "":
+			if limitConfig is not None:
+				with Base._downloadRateLimitLock:
+					state = Base._downloadRateLimitList.setdefault(limitConfig["limitname"], {
+						"limit":limitConfig["limitnum"],
+						"time":limitConfig["limittime"],
+						"count":0,
+						"next":0
+					})
+					state["limit"] = limitConfig["limitnum"]
+					state["time"] = limitConfig["limittime"]
+					while True:
+						wait = state["next"] - time.time()
+						if state["count"] < state["limit"] and wait <= 0:
+							break
+						Base._downloadRateLimitLock.wait(timeout=wait if wait > 0 else None)
+					state["count"] += 1
+					timer = threading.Timer(limitConfig["limittime"], decreaseRateLimitCount, args=(limitConfig["limitname"],))
+					timer.daemon = True
+					timer.start()
 			os.makedirs(os.path.dirname(location),exist_ok=True)
 			req = urllib.request.Request(url, headers=headers)
 			self.logged(f"request: {url}")
@@ -356,6 +444,7 @@ class Base:
 					out["url"] = url
 					out["status"] = r.getcode()
 					out["header"] = r.headers
+					recordRateLimitHeaders(out["status"], out["header"])
 					out["size"] = int(out["header"].get("Content-Length", 0))
 					out["cache"] = str(out["header"].get("X-Cache", "MISS"))
 					out["data"] = bytes()
@@ -420,6 +509,11 @@ class Base:
 			except urllib.error.HTTPError as e:
 				self.logged(f"HTTP Error: {e.code} - {e.reason} for {url}")
 				out["status"] = e.code
+				out["header"] = e.headers or {}
+				recordRateLimitHeaders(out["status"], out["header"])
+				if e.code == 429 and limitConfig is not None and _retry < 3:
+					e.close()
+					return self.downloadPage(url, location, progressCallback, limit, _retry + 1)
 			except urllib.error.URLError as e:
 				self.logged(f"URL Error: {e.reason} for {url}")
 				out["status"] = 500
@@ -745,9 +839,9 @@ class Base:
 				"tgroup_uid":  {"pri":True,  "type":"varchar",  "def":None},
 			},
 			"queue": {
-				"ext_id":      {"pri":True,  "type":"varchar",  "def":""},
-				"plugin":      {"pri":True,  "type":"varchar",  "def":"mangadex"},
+				"uid":         {"pri":True,  "type":"varchar",  "def":""},
 				"type":        {"pri":True,  "type":"varchar",  "def":""},
+				"plugin":      {"pri":False, "type":"varchar",  "def":"mangadex"},
 				"name":        {"pri":False, "type":"varchar",  "def":""},
 				"parent_uid":  {"pri":False, "type":"varchar",  "def":None},
 				"status":      {"pri":False, "type":"varchar",  "def":"pending"},
@@ -1206,7 +1300,7 @@ class Process:
 					seriesuid = sdb["uid"]
 					if cdb["plugin"] in self.base.getInfo("provider"):
 						progressInfo = {
-							"id": chapteruid,
+							"ext_id": cdb["ext_id"],
 							"name": sdb["name"] if sdb["forcename"]==None or sdb["forcename"]=="" else sdb["forcename"],
 							"parent": seriesuid,
 							"provider": cdb["plugin"],
@@ -1276,9 +1370,6 @@ class Process:
 							status = f"failed to download {chapterData['title']} (no data)"
 							self.logged(status)
 						else:
-							imgLenth = len(img)
-							imgPerPrecentFt = 1/imgLenth
-
 							for image in img:
 								progressInfo.update({
 									"statusText": f"downloading chapter {chapterData['title']} page {image["page"]}/{len(img)}",
@@ -1291,16 +1382,16 @@ class Process:
 								chapterData["time"] = datetime.fromisoformat(datetime.now().isoformat()).strftime('%Y-%m-%d %H:%M:%S')
 								def percentCall(data):
 									checkInput = checkArg({
-										"input":args,
-										"context":[{"var":"percent", "type":str, "req":True}]
+										"input":data,
+										"context":[{"var":"percent", "type":float, "req":True}]
 									})
 									if checkInput["status"]=="success":
 										progressInfo.update({
-											"subprogress": (image["page"]/len(img))*100 + checkInput["normal"]["percent"],
+										"subprogress": str(round(((image["page"]-1)/len(img))*100 + checkInput["data"]["normal"]["percent"]/len(img), 2)),
 										})
 										self.progress.updatelist(progressInfo)
-							
-								requestPage = self.base.downloadPage(url=image["url"], location=self.base.customFormat(location+format, **chapterData), progressCallback=percentCall)
+
+								requestPage = self.base.downloadPage(url=image["url"], location=self.base.customFormat(location+format, **chapterData), progressCallback=percentCall, limit=image.get("limit"))
 								if "callback" in image and isinstance(image["callback"],Callable):
 									def run_callback():
 										try:
@@ -1584,9 +1675,10 @@ class Process:
 		status = ""
 
 		seriedb = self.base.queryDB(
-      		select=["series.uid AS uid","series_ref.ext_id AS ext_id","series.name AS name","series.forcename AS forcename","series.h AS h","series_ref.plugin AS plugin"],
-        	table=["series LEFT JOIN series_ref ON series.uid = series_ref.series_uid"],
-         	where={"series.uid":args["id"]})
+			select=["series.uid AS uid","series_ref.ext_id AS ext_id","series.name AS name","series.forcename AS forcename","series.h AS h","series_ref.plugin AS plugin"],
+			table=["series LEFT JOIN series_ref ON series.uid = series_ref.series_uid"],
+			where={"series.uid":args["id"]}
+		)
 		if len(seriedb) < 1 or args["id"] != seriedb[0]["uid"] or args["provider"] not in self.base.getInfo("provider"):
 			status = "Not valid id/provider or not added"
 			self.logged("Not valid id/provider or not added")
@@ -1663,22 +1755,13 @@ class Process:
 		for k,v in mangaVol.items():
 			mangaVol[k] = sorted(v, key=lambda x: natsort(x["data"]["chapter"]))
 			for p in mangaVol[k]:
-				chp = self.base.queryDB(select=["chapter_ref.ext_id AS ext_id","chapter.got AS got"],table=["chapter_ref LEFT JOIN chapter ON chapter_ref.chapter_uid=chapter.uid"],where={"ext_id":p["data"]["id"]})
+				chp = self.base.queryDB(select=["chapter_ref.ext_id AS ext_id","chapter.got AS got","chapter.uid AS uid"],table=["chapter_ref LEFT JOIN chapter ON chapter_ref.chapter_uid=chapter.uid"],where={"ext_id":p["data"]["id"]})
 				if len(chp) > 0 and p["data"]["id"] == chp[0]["ext_id"] and chp[0]["got"] == True:
 					p["data"]["downloaded"] = True
 				elif len(chp) > 0 and p["data"]["id"] == chp[0]["ext_id"] and chp[0]["got"] == False:
 					p["data"]["downloaded"] = False
 					if args["toqueue"] == "yes":
-						progressInfoChapter = progressInfo.copy()
-						progressInfoChapter.update({
-							"id": p["data"]["id"],
-							"type": "chapter",
-							"status": "pending",
-							"statusText": f"pending to download chapter {p["data"]["chapter"]}",
-							"subprogress": "0",
-							"progress": "0",
-						})
-						self.progress.updatelist(progressInfoChapter)
+						self.addChapterToQueue({"chapteruid":chp[0]["uid"]})
 				else:
 					p["data"]["downloaded"] = False
 					uid = self.base.getUUID()
@@ -1687,16 +1770,16 @@ class Process:
 						tdb = [gdb["uid"] for gdb in self.base.queryDB(select=["tgroup_uid AS uid"],table=["tgroup_ref"],where={"tgroup_ref.ext_id":p["data"]["groupid"]})]
 						if len(tdb) > 0:
 							tuid = tdb[0]
-					
+
 					cval = {
-        				"uid":uid,
-            			"series_uid":seriedb[0]["uid"],
-               			"title":p["data"]["title"] if p["data"]["title"] is not None else "",
-                  		"volume":p["data"]["volume"] if p["data"]["volume"] is not None else "",
-                    	"chapter":p["data"]["chapter"],
-                     	"language":p["data"]["lang_short"],
-                       	"time":datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                        "got":"0"
+						"uid":uid,
+						"series_uid":seriedb[0]["uid"],
+						"title":p["data"]["title"] if p["data"]["title"] is not None else "",
+						"volume":p["data"]["volume"] if p["data"]["volume"] is not None else "",
+						"chapter":p["data"]["chapter"],
+						"language":p["data"]["lang_short"],
+						"time":datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+						"got":"0"
                     }
 					self.base.insereplaceDB(table=["chapter"], values=cval)
 					cfval = {
@@ -1932,6 +2015,58 @@ class Process:
 				where={"uid":uid}
 			)
 			self.logged(f"deleted {s["name"]+" "+uid if s["name"] != "" else uid}")
+
+	def addChapterToQueue(self,args:dict):
+		checkInput = checkArg({
+			"input":args,
+			"context":[
+				{"var":"chapteruid", "type":str, "req":True},
+			]
+		})
+		if checkInput["status"]=="failed": raise Exception(checkInput["data"]["msg"])
+		chapteruid=checkInput["data"]["normal"]["chapteruid"]
+
+		status=""
+		chapterdb = self.base.queryDB(
+			select=["uid","series_uid","title","chapter","volume","language","chapter_ref.plugin AS plugin","chapter_ref.ext_id AS ext_id"],
+			table=["chapter" " LEFT JOIN chapter_ref ON chapter_ref.chapter_uid=chapter.uid"],
+			where={"uid":chapteruid}
+		)
+		if len(chapterdb)>0:
+			for cdb in chapterdb:
+				seriesdb = self.base.queryDB(
+					select=["uid","name","forcename","h"],
+					table=["series"],
+					where={"uid":cdb["series_uid"]}
+				)
+				if len(seriesdb)>0:
+					sdb = seriesdb[0]
+					chapteruid = cdb["uid"]
+					seriesuid = sdb["uid"]
+					if cdb["plugin"] in self.base.getInfo("provider"):
+						progressInfoChapter = {
+							"ext_id": cdb["ext_id"],
+							"name": sdb["name"] if sdb["forcename"]==None or sdb["forcename"]=="" else sdb["forcename"],
+							"parent": seriesuid,
+							"provider": cdb["plugin"],
+							"type": "chapter",
+							"status": "pending",
+							"statusText": f"pending to download chapter {cdb["chapter"]}",
+							"progress": "0",
+							"subprogress": "0"
+						}
+						self.progress.updatelist(progressInfoChapter)
+						status = f"added chapter {cdb["chapter"]} to queue"
+					else:
+						status = "chapter have non valid provider "+cdb["plugin"]
+						self.logged(status)
+				else:
+					status = "not found series "+cdb["series_uid"]
+					self.logged(status)
+		else:
+			status = "not found chapter "+chapteruid
+			self.logged(status)
+		return {"status":status}
 
 class View:
 	def __init__(self, logged:Log|Callable|None = None) -> None:
