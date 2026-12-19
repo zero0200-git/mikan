@@ -212,6 +212,10 @@ svg {
 	overflow: hidden;
 	flex-shrink: 0;
 }
+#serieCover:not(.empty){
+	max-height: calc(80vh - 12rem);
+	min-height: 6rem;
+}
 #serieCover img{
 	width: 100%;
 	object-fit: contain;
@@ -277,7 +281,7 @@ svg {
 .formContainer.form > .inputData > label {
 	display: flex;
 	align-items: baseline;
-	white-space: pre;
+	white-space: pre-wrap;
 	padding: calc(var(--padding)/2) 0;
 	animation-name: formItemShow;
 }

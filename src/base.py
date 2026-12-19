@@ -87,6 +87,12 @@ class Plugins(PluginTemplate):
 			return super().getChapterList(serieid)
 		return self._loadedPlugin.getChapterList(serieid)
 
+	def getSeriesExternalLink(self, serieid:str) -> str:
+		if not isinstance(self._loadedPlugin, PluginTemplate):
+			self._loadedPluginCheck()
+			return super().getSeriesExternalLink(serieid)
+		return self._loadedPlugin.getSeriesExternalLink(serieid)
+
 class Progress:
 	web:bool = False
 	_progressLock = threading.Lock()
@@ -95,9 +101,9 @@ class Progress:
 		self._data:dict = {}
 		self._data["update"] = {}
 		self._data["updateNo"] = []
-		for q in Base().queryDB(select=["ext_id","parent_uid","name","plugin","type","status","statusText"],table=["queue"]):
+		for q in Base().queryDB(select=["uid","parent_uid","name","plugin","type","status","statusText"],table=["queue"]):
 			out = {}
-			out["ext_id"] = q["ext_id"] if "ext_id" in q and q["ext_id"] is not None else "Unknown"
+			out["uid"] = q["uid"] if "uid" in q and q["uid"] is not None else "Unknown"
 			out["name"] = q["name"] if "name" in q and q["name"] is not None else "Unknown"
 			out["status"] = q["status"] if "status" in q and q["status"] is not None else "Unknown"
 			out["parent_uid"] = q["parent_uid"] if "parent_uid" in q and q["parent_uid"] is not None else ""
@@ -108,9 +114,9 @@ class Progress:
 			out["subprogress"] = "100" if "status" in q and q["status"] == "done" else "0"
 			rmm = max(10, min(100, len(self._data["updateNo"])))
 			rmc = 0
-			while self._data["updateNo"].count(q["ext_id"]) >= 1 and rmc < rmm: (self._data["updateNo"].remove(q["ext_id"]) if q["ext_id"] in self._data["updateNo"] else None); rmc += 1
-			self._data["updateNo"].insert(0,q["ext_id"])
-			self._data["update"][q["ext_id"]] = out
+			while self._data["updateNo"].count(q["uid"]) >= 1 and rmc < rmm: (self._data["updateNo"].remove(q["uid"]) if q["uid"] in self._data["updateNo"] else None); rmc += 1
+			self._data["updateNo"].insert(0,q["uid"])
+			self._data["update"][q["uid"]] = out
 
 	def __setitem__(self, key, value):
 		self._data[key] = value
@@ -138,11 +144,11 @@ class Progress:
 			from mdweb import sendMessage
 			sendMessage(data,msgType="progress")
 
-	def updatelist(self, data={"ext_id":"","name":"","parent_uid":"","provider":"","type":"","status":"pending","statusText":"","progress":"0","subprogress":"0"}):
+	def updatelist(self, data={"uid":"","name":"","parent_uid":"","provider":"","type":"","status":"pending","statusText":"","progress":"0","subprogress":"0"}):
 		dataC = checkArg({
 			"input": data,
 			"context": [
-				{"var":"ext_id", "type":str, "def":"", "req":True},
+				{"var":"uid", "type":str, "def":"", "req":True},
 				{"var":"name", "type":str, "def":"", "req":True},
 				{"var":"parent_uid", "type":str, "def":"", "req":False},
 				{"var":"provider", "type":str, "def":"", "req":False},
@@ -159,7 +165,7 @@ class Progress:
 		data = dataC["data"]["normal"]
 
 		out = {}
-		out["ext_id"] = data["ext_id"] if "ext_id" in data and data["ext_id"] is not None else "Unknown"
+		out["uid"] = data["uid"] if "uid" in data and data["uid"] is not None else "Unknown"
 		out["name"] = data["name"] if "name" in data and data["name"] is not None else "Unknown"
 		out["status"] = data["status"] if "status" in data and data["status"] is not None else "Unknown"
 		out["parent_uid"] = data["parent_uid"] if "parent_uid" in data and data["parent_uid"] is not None else ""
@@ -169,12 +175,12 @@ class Progress:
 		out["progress"] = data["progress"] if "progress" in data and data["progress"] is not None else "0"
 		out["subprogress"] = data["subprogress"] if "subprogress" in data and data["subprogress"] is not None else "0"
 		with self._progressLock:
-			Base().insereplaceDB(values={"ext_id":data["ext_id"],"parent_uid":out["parent_uid"],"name":out["name"],"plugin":out["provider"],"type":out["type"],"status":out["status"],"statusText":out["statusText"]},table=["queue"])
+			Base().insereplaceDB(values={"uid":data["uid"],"parent_uid":out["parent_uid"],"name":out["name"],"plugin":out["provider"],"type":out["type"],"status":out["status"],"statusText":out["statusText"]},table=["queue"])
 			rmm = max(10, min(100, len(self._data["updateNo"])))
 			rmc = 0
-			while self._data["updateNo"].count(data["ext_id"]) >= 1 and rmc < rmm: (self._data["updateNo"].remove(data["ext_id"]) if data["ext_id"] in self._data["updateNo"] else None); rmc += 1
-			self._data["updateNo"].insert(0,data["ext_id"])
-			self._data["update"][data["ext_id"]] = out
+			while self._data["updateNo"].count(data["uid"]) >= 1 and rmc < rmm: (self._data["updateNo"].remove(data["uid"]) if data["uid"] in self._data["updateNo"] else None); rmc += 1
+			self._data["updateNo"].insert(0,data["uid"])
+			self._data["update"][data["uid"]] = out
 			self.send(self._data)
 			return self._data
 
@@ -1146,7 +1152,7 @@ class Process:
 		else:
 			if args["provider"] in self.base.getInfo("provider"):
 				mod = Plugins(self.logged)
-				mod.loadModule(args["provider"], logged=self.logged)
+				mod.loadModule(args["provider"])
 				dataSeries = mod.getSeriesInfo(args["id"])
 				uid = self.base.getUUID()
 				sval = {
@@ -1219,7 +1225,7 @@ class Process:
 		else:
 			if args["provider"] in self.base.getInfo("provider"):
 				mod = Plugins(self.logged)
-				mod.loadModule(args["provider"], logged=self.logged)
+				mod.loadModule(args["provider"])
 				author = mod.getAuthorInfo(args["id"])
 				if author["status"] == 200:
 					uid = self.base.getUUID()
@@ -1234,37 +1240,50 @@ class Process:
 		self.logged(status)
 		return {"status":status}
 
-	def updateSerie(self, args:dict) -> dict:
+	def updateSeries(self, args:dict) -> dict:
 		checkInput = checkArg({
 			"input":args,
 			"context":[
-				{"var":"provider", "type":str, "req":True},
-				{"var":"id", "type":str, "req":True}
+				{"var":"seriesid", "type":str, "req":True}
 			]
 		})
 		if checkInput["status"]=="failed": raise Exception(checkInput["data"]["msg"])
 		args=checkInput["data"]["normal"]
 
 		status=""
-		self.logged(f"Updating: {args["id"]}")
+		self.logged(f"Updating: {args["seriesid"]}")
 
-		if args["provider"] in self.base.getInfo("provider"):
-			manga = self.base.queryDB(select=["id"],table=["series"],where={"id":args["id"]})
-			if len(manga) > 0 and args["id"] == manga[0]["id"]:
-				mod = Plugins(self.logged)
-				mod.loadModule(args["provider"], logged=self.logged)
-				dataSerie = mod.getSeriesInfo(args["id"])
+		seriesdb = self.base.queryDB(
+			select=["series.uid AS uid","series_ref.ext_id AS ext_id","series_ref.plugin AS plugin"],
+			table=["series LEFT JOIN series_ref ON series.uid = series_ref.series_uid"],
+			where={"series.uid":args["seriesid"]}
+		)
+		if len(seriesdb) > 0 and args["seriesid"] == seriesdb[0]["uid"] and seriesdb[0]["plugin"] in self.base.getInfo("provider"):
+			mod = Plugins(self.logged)
+			mod.loadModule(seriesdb[0]["plugin"])
+			dataSeries = mod.getSeriesInfo(seriesdb[0]["ext_id"])
 
-				self.base.updateDB(values={"name":dataSerie["serie_original"], "lastUpdate":dataSerie["lastUpdate"], "author":",".join(dataSerie["author"]), "artist":",".join(dataSerie["artist"]), "imageName":dataSerie["cover_id"], "image":dataSerie["cover"], "lastCheck":datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, table=["series"], where={"id":args["id"],"plugin":args["provider"]})
-				status = f"Updated: {dataSerie["serie_original"]}"
+			thread=[]
+			for a in dataSeries["author"] + dataSeries["artist"]:
+				thread.append(threading.Thread(target=self.addAuthor,args=({"id":a,"provider":seriesdb[0]["plugin"]},)))
+			for t in thread:
+				t.start()
+			for t in thread:
+				t.join()
 
-				thread=[]
-				for a in dataSerie["author"] + dataSerie["artist"]:
-					thread.append(threading.Thread(target=self.addAuthor,args=({"id":a,"provider":args["provider"]},)))
-				for t in thread:
-					t.start()
-				for t in thread:
-					t.join()
+			sval = {
+				"uid":seriesdb[0]["uid"],
+				"name":dataSeries["serie_original"]
+			}
+			self.base.updateDB(table=["series"],values=sval, where={"uid":seriesdb[0]["uid"]})
+			sfval = {
+				"series_uid":seriesdb[0]["uid"],
+				"ext_id":seriesdb[0]["ext_id"],
+				"lastUpdate":dataSeries["lastUpdate"],
+				"lastCheck":datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+			}
+			self.base.updateDB(table=["series_ref"],values=sfval, where={"series_uid":seriesdb[0]["uid"],"ext_id":seriesdb[0]["ext_id"]})
+			status = f"Updated: {args["seriesid"]}({dataSeries["serie_original"]})"
 		else:
 			status="Not valid id/provider"
 
@@ -1300,9 +1319,9 @@ class Process:
 					seriesuid = sdb["uid"]
 					if cdb["plugin"] in self.base.getInfo("provider"):
 						progressInfo = {
-							"ext_id": cdb["ext_id"],
+							"uid": cdb["uid"],
 							"name": sdb["name"] if sdb["forcename"]==None or sdb["forcename"]=="" else sdb["forcename"],
-							"parent": seriesuid,
+							"parent_uid": seriesuid,
 							"provider": cdb["plugin"],
 							"type": "chapter",
 							"status": "downloading",
@@ -1325,7 +1344,7 @@ class Process:
 							table=["series_author" " LEFT JOIN author ON author.uid=series_author.author_uid"],
 							where={"series_uid":seriesuid,"role":"artist"}
 						)]
-						tgroup = [g["name"] for g in self.base.queryDB(
+						tgroup = [g["name"] if g["name"]!=None else "" for g in self.base.queryDB(
 							select=["tgroup.name AS name"],
 							table=["chapter_tgroup" " LEFT JOIN tgroup ON tgroup.uid=chapter_tgroup.tgroup_uid"],
 							where={"chapter_uid":chapteruid},
@@ -1356,7 +1375,7 @@ class Process:
 						})
 						self.progress.updatelist(progressInfo)
 						mod = Plugins(self.logged)
-						mod.loadModule(chapterData["provider"], logged=self.logged)
+						mod.loadModule(chapterData["provider"])
 						img = mod.getChapterImg(cdb["ext_id"])
 						
 						if len(img) == 0:
@@ -1495,7 +1514,7 @@ class Process:
 
 		return {"status":"Saved"}
 
-	def markSerieProp(self, args:dict) -> dict:
+	def markSeriesProp(self, args:dict) -> dict:
 		checkInput = checkArg({
 			"input":args,
 			"context":[{"var":"seriesid", "type":str, "req":True}]
@@ -1575,8 +1594,7 @@ class Process:
 		checkInput = checkArg({
 			"input":args,
 			"context":[
-				{"var":"provider", "type":str, "req":True},
-				{"var":"id", "type":str, "req":True}
+				{"var":"seriesid", "type":str, "req":True}
 			]
 		})
 		if checkInput["status"]=="failed": raise Exception(checkInput["data"]["msg"])
@@ -1584,13 +1602,17 @@ class Process:
 		status = ""
 
 		settings = self.base.getInfo("settings")
-		seriedb = self.base.queryDB(select=["id","name","forcename","plugin","h"],table=["series"],where={"id":args["id"],"plugin":args["provider"]})
-		if seriedb and args["id"] == seriedb[0]["id"] and seriedb[0]["plugin"] in self.base.getInfo("provider"):
+		seriedb = self.base.queryDB(
+			select=["series.uid AS uid","series_ref.ext_id AS ext_id","series.name AS name","series.forcename AS forcename","series.h AS h","series_ref.plugin AS plugin"],
+			table=["series LEFT JOIN series_ref ON series.uid = series_ref.series_uid"],
+			where={"series.uid":args["seriesid"]}
+		)
+		if seriedb and args["seriesid"] == seriedb[0]["uid"] and seriedb[0]["plugin"] in self.base.getInfo("provider"):
 			progressInfo = {
-				"id": seriedb[0]["id"],
+				"uid": seriedb[0]["uid"],
 				"name": seriedb[0]["name"] if seriedb[0]["forcename"]==None or seriedb[0]["forcename"]=="" else seriedb[0]["forcename"],
-				"parent": seriedb[0]["id"],
-				"provider": seriedb[0]["plugin"],
+				"parent_uid": seriedb[0]["uid"],
+				"plugin": seriedb[0]["plugin"],
 				"type": "cover",
 				"status": "downloading",
 				"statusText": "downloading cover",
@@ -1599,8 +1621,8 @@ class Process:
 			}
 			self.progress.updatelist(progressInfo)
 			mod = Plugins(self.logged)
-			mod.loadModule(args["provider"], logged=self.logged)
-			data = mod.getSeriesInfo(args["id"])
+			mod.loadModule(seriedb[0]["plugin"])
+			data = mod.getSeriesInfo(seriedb[0]["ext_id"])
 			progressInfo.update({
 				"statusText": "downloaded cover",
 				"progress": "30",
@@ -1619,7 +1641,7 @@ class Process:
 				"subprogress": "0",
 			})
 			self.progress.updatelist(progressInfo)
-			self.base.updateDB(values={"imageName":data["cover_id"], "image":data["cover"]},table=["series"],where={"id":data["id"]})
+			self.base.updateDB(values={"imageName":data["cover_id"], "image":data["cover"]},table=["series"],where={"uid":seriedb[0]["uid"]})
 			progressInfo.update({
 				"status": "saving" if settings["saveCover"]=="yes" else "done",
 				"statusText": "saved cover to db",
@@ -1638,7 +1660,7 @@ class Process:
 				format = settings["coverDir"]
 				lo = settings["saveDir"]
 
-				if seriedb[0]["h"] == "1":
+				if seriedb[0]["h"] == True:
 					format = settings["coverHDir"]
 					lo = settings["saveHDir"]
 				lo = self.base.customFormat(lo+format, **data)
@@ -1663,8 +1685,7 @@ class Process:
 		checkInput = checkArg({
 			"input":args,
 			"context":[
-				{"var":"provider", "type":str, "req":True},
-				{"var":"id", "type":str, "req":True},
+				{"var":"seriesid", "type":str, "req":True},
 				{"var":"toqueue", "type":str, "def":self.base.getInfo("settings")["AutoQueue"]}
 			]
 		})
@@ -1677,18 +1698,18 @@ class Process:
 		seriedb = self.base.queryDB(
 			select=["series.uid AS uid","series_ref.ext_id AS ext_id","series.name AS name","series.forcename AS forcename","series.h AS h","series_ref.plugin AS plugin"],
 			table=["series LEFT JOIN series_ref ON series.uid = series_ref.series_uid"],
-			where={"series.uid":args["id"]}
+			where={"series.uid":args["seriesid"]}
 		)
-		if len(seriedb) < 1 or args["id"] != seriedb[0]["uid"] or args["provider"] not in self.base.getInfo("provider"):
+		if len(seriedb) < 1 or args["seriesid"] != seriedb[0]["uid"] or seriedb[0]["plugin"] not in self.base.getInfo("provider"):
 			status = "Not valid id/provider or not added"
 			self.logged("Not valid id/provider or not added")
 			return {"status":status}
 
 		progressInfo = {
-			"ext_id": args["id"],
+			"uid": seriedb[0]["uid"],
 			"name": seriedb[0]["name"] if seriedb[0]["forcename"]==None or seriedb[0]["forcename"]=="" else seriedb[0]["forcename"],
 			"parent_uid": seriedb[0]["uid"],
-			"provider": seriedb[0]["plugin"],
+			"plugin": seriedb[0]["plugin"],
 			"type": "info",
 			"status": "downloading",
 			"statusText": "getting serie info",
@@ -1701,12 +1722,12 @@ class Process:
 		location = settings["saveHDir"] if seriedb[0]["h"] else settings["saveDir"]
 		format = settings["hSaveName"] if seriedb[0]["h"] else settings["saveName"]
 		mod = Plugins(logged=self.logged)
-		mod.loadModule(args["provider"])
-		dataSerie = mod.getSeriesInfo(seriedb[0]["ext_id"])
+		mod.loadModule(seriedb[0]["plugin"])
+		dataSeries = mod.getSeriesInfo(seriedb[0]["ext_id"])
 		manga = []
 		mangaVol = {}
 		progressInfo.update({
-			"name": dataSerie["serie"],
+			"name": dataSeries["serie"],
 			"subprogress": "100",
 			"progress": "20",
 			"statusText": "getting chapter list",
@@ -1723,8 +1744,8 @@ class Process:
 			self.progress.updatelist(progressInfo)
 			data = {}
 			data["id"] = chp["id"]
-			data["serie_id"] = dataSerie["id"]
-			data["serie"] = dataSerie["serie"]
+			data["serie_id"] = dataSeries["id"]
+			data["serie"] = dataSeries["serie"]
 			data["volume"] = chp["volume"]
 			data["chapter"] = chp["chapter"]
 			data["title"] = chp["title"]
@@ -1738,7 +1759,7 @@ class Process:
 				if g["id"] not in groupDB:
 					uid = self.base.getUUID()
 					self.base.insereplaceDB(table=["tgroup"],values={"uid":uid, "name":g["name"], "ignore":"0"})
-					self.base.insereplaceDB(table=["tgroup_ref"],values={"ext_id":g["id"],"tgroup_uid":uid, "plugin":args["provider"], "fake":g["fake"], "deleted":"0"})
+					self.base.insereplaceDB(table=["tgroup_ref"],values={"ext_id":g["id"],"tgroup_uid":uid, "plugin":seriedb[0]["plugin"], "fake":g["fake"], "deleted":"0"})
 					fkGroup.add(uid) if g["fake"] == "1" else None
 			if not set(data["groupid"].split(",")).isdisjoint(igGroup):
 				self.logged(f"Ignore chapter {data["chapter"]} from {data["group"]} (ignore)")
@@ -1783,7 +1804,7 @@ class Process:
                     }
 					self.base.insereplaceDB(table=["chapter"], values=cval)
 					cfval = {
-						"plugin":args["provider"],
+						"plugin":seriedb[0]["plugin"],
 						"ext_id":p["data"]["id"],
 						"chapter_uid":uid
 					}
@@ -1794,16 +1815,7 @@ class Process:
 					}
 					self.base.insereplaceDB(table=["chapter_tgroup"], values=ctval)
 					if args["toqueue"] == "yes":
-						progressInfoChapter = progressInfo.copy()
-						progressInfoChapter.update({
-							"id": p["data"]["id"],
-							"type": "chapter",
-							"status": "pending",
-							"statusText": f"pending to download chapter {p["data"]["chapter"]}",
-							"subprogress": "0",
-							"progress": "0",
-						})
-						self.progress.updatelist(progressInfoChapter)
+						self.addChapterToQueue({"chapteruid":uid})
 				manga.append(p)
 		progressInfo.update({
 			"status": "done",
@@ -1836,44 +1848,35 @@ class Process:
 		checkInput = checkArg({
 			"input":args,
 			"context":[
-				{"var":"provider", "type":str, "req":True},
-				{"var":"id", "type":str, "req":True}
+				{"var":"seriesid", "type":str, "req":True}
 			]
 		})
 		if checkInput["status"]=="failed": raise Exception(checkInput["data"]["msg"])
 		args = checkInput["data"]["normal"]
 		status = ""
 
-		mangadb = self.base.queryDB(select=["id","title","got"],table=["chapter"],where={"series":args["id"]})
-		seriedb = self.base.queryDB(select=["id","name","forcename","plugin","h"],table=["series"],where={"id":args["id"],"plugin":args["provider"]})
-		if len(seriedb) > 0:
-			for manga in mangadb:
-				if manga["got"] == False:
-					progressInfo = {
-						"id": args["id"],
-						"name": seriedb[0]["name"] if seriedb[0]["forcename"]==None or seriedb[0]["forcename"]=="" else seriedb[0]["forcename"],
-						"parent": seriedb[0]["id"],
-						"provider": seriedb[0]["plugin"],
-						"type": "download",
-						"status": "pending",
-						"statusText": f"pending to download chapter {manga["title"]}",
-						"progress": "0",
-						"subprogress": "0"
-					}
-					self.progress.updatelist(progressInfo)
+		chapterdb = self.base.queryDB(
+			select = ["uid","got"],
+			table = ["chapter"],
+			where = {"series_uid":args["seriesid"]}
+		)
+		if len(chapterdb) > 0:
+			for chp in chapterdb:
+				if chp["got"] == False:
+					self.addChapterToQueue({"chapteruid":chp["uid"]})
 			self.processQueue()
-
+			status = f"Added {len(chapterdb)} chapter to queue"
 			return {"status":status}
 		else:
-			status = "Not valid id/provider"
-			self.logged("Not valid id/provider")
+			status = "No valid chapter"
+			self.logged(status)
 			return {"status":status}
 
 	def getAllSeriesChapter(self):
-		series = self.base.queryDB(select=["id","name","plugin"],table=["series"])
+		series = self.base.queryDB(select=["series.uid AS uid","series_ref.plugin AS plugin"],table=["series", " LEFT JOIN series_ref ON series_ref.series_uid=series.uid"])
 		for s in series:
 			if s["plugin"] in self.base.getInfo("provider"):
-				self.getChapterList({"id":s["id"],"provider":s["plugin"]})
+				self.getChapterList({"seriesid":s["uid"]})
 		return {"status":"check all series chapters completed"}
 
 	def clearCache(self):
@@ -1913,7 +1916,7 @@ class Process:
 			hbt.start()
 			self.logged("Starting queue process...")
 			qAll = False
-			queued = self.base.queryDB(select=["id","parent","type","status","statusText","plugin"],table=["queue"], where={"status":"pending" if not failed else "failed"})
+			queued = self.base.queryDB(select=["uid","parent_uid","type","status","statusText","plugin"],table=["queue"], where={"status":"pending" if not failed else "failed"})
 
 			while qAll != True:
 				for q in queued:
@@ -1923,13 +1926,13 @@ class Process:
 						break
 
 					if q["type"] == "chapter":
-						self.downloadChapter({"id":q["id"], "serie":q["parent"], "provider":q["plugin"]})
+						self.downloadChapter({"chapteruid":q["uid"]})
 					elif q["type"] == "serieinfo":
-						self.updateSerie({"id":q["id"], "provider":q["plugin"]})
+						self.updateSeries({"seriesid":q["uid"]})
 					elif q["type"] == "cover":
-						self.updateCover({"id":q["id"], "provider":q["plugin"]})
+						self.updateCover({"seriesid":q["uid"]})
 
-				queued = self.base.queryDB(select=["id","parent","type","status","statusText","plugin"],table=["queue"], where={"status":"pending" if not failed else "failed"})
+				queued = self.base.queryDB(select=["uid","parent_uid","type","status","statusText","plugin"],table=["queue"], where={"status":"pending" if not failed else "failed"})
 				if len(queued)<1:
 					qAll = True
 
@@ -2045,9 +2048,9 @@ class Process:
 					seriesuid = sdb["uid"]
 					if cdb["plugin"] in self.base.getInfo("provider"):
 						progressInfoChapter = {
-							"ext_id": cdb["ext_id"],
+							"uid": cdb["uid"],
 							"name": sdb["name"] if sdb["forcename"]==None or sdb["forcename"]=="" else sdb["forcename"],
-							"parent": seriesuid,
+							"parent_uid": seriesuid,
 							"provider": cdb["plugin"],
 							"type": "chapter",
 							"status": "pending",
@@ -2078,7 +2081,7 @@ class View:
 		seriedb = self.base.queryDB(
 			select=["series.uid AS serieid", "series.name AS name", "series.forcename AS forcename", "series.h AS h", "series_ref.plugin AS plugin"],
 			table=["series LEFT JOIN series_ref ON series_ref.series_uid = series.uid"],
-			where=({} if Base().getInfo("settings")["showH"] == "yes" else {"h":False})
+			where=({} if self.base.getInfo("settings")["showH"] == "yes" else {"series.h":"0"})
 		)
 		authordb = self.base.queryDB(
 			select=["series_author.series_uid AS serieid", "author.name AS author", "series_author.role AS role"],
@@ -2168,13 +2171,13 @@ class View:
 				db = self.base.queryDB(select=["series_ref.plugin AS plugin" "series_ref.ext_id AS ext_id"],table=["series LEFT JOIN series_ref ON series.uid=series_ref.series_uid"],where={"uid":args["id"]})
 				if len(img) > 0:
 					mod = Plugins(self.logged)
-					mod.loadModule(db[0]["plugin"], logged=self.logged)
+					mod.loadModule(db[0]["plugin"])
 					return mod.getSeriesInfo(db[0]["ext_id"])["cover"]
 				else:
 					return self.getAppBG({"color":"#000000","type":"color"})
 		elif args["provider"] in self.base.getInfo("provider") and args["id"] != "undefined":
 			mod = Plugins(self.logged)
-			mod.loadModule(args["provider"], logged=self.logged)
+			mod.loadModule(args["provider"])
 			return mod.getSeriesInfo(args["id"])["cover"]
 		else:
 			return self.getAppBG({"color":"#000000","type":"color"})
@@ -2217,7 +2220,7 @@ class View:
 			return b'\x89PNG\r\n\x1a\n' + ihdr + idat + iend
 		return self.getAppBG({"color":"#000000", "type":"color"})
 
-	def searchSerie(self, args:dict) -> list:
+	def searchSeries(self, args:dict) -> list:
 		checkInput = checkArg({
 			"input":args,
 			"context":[
@@ -2229,13 +2232,13 @@ class View:
 		args=checkInput["data"]["normal"]
 		if args["provider"] in self.base.getInfo("provider"):
 			mod = Plugins(self.logged)
-			mod.loadModule(args["provider"], logged=self.logged)
+			mod.loadModule(args["provider"])
 			return mod.search(args["value"])
 		else:
 			self.logged("cannot search serie: invalid provider")
 			return []
 
-	def getSerieInfo(self, args:dict) -> dict:
+	def getSeriesInfo(self, args:dict) -> dict:
 		checkInput = checkArg({
 			"input":args,
 			"context":[
@@ -2247,7 +2250,7 @@ class View:
 		args=checkInput["data"]["normal"]
 		if args["provider"] in self.base.getInfo("provider"):
 			mod = Plugins(self.logged)
-			mod.loadModule(args["provider"], logged=self.logged)
+			mod.loadModule(args["provider"])
 			return mod.getSeriesInfo(args["value"])
 		else:
 			self.logged("cannot search serie: invalid provider")

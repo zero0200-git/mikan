@@ -45,12 +45,15 @@ async function logout(){
 	localStorage.removeItem("token");
 	window.location.reload();
 }
+let serverEventStarted = false;
 async function serverEvent() {
-let retryCount = 0;
+if (serverEventStarted) return;
+serverEventStarted = true;
+
 let waitTime = 1000;
 const maxWaitTime = 300000;
 
-async function connect() {
+while (true) {
 try {
 	const response = await fetch(mikan["server"]+`/api/log`, {
 		headers: {
@@ -63,6 +66,7 @@ try {
 
 	if (response.status === 200) {
 		log('Connected to server log');
+		waitTime = 1000;
 
 		const reader = response.body.getReader();
 		const decoder = new TextDecoder();
@@ -105,24 +109,21 @@ try {
 	} else if (response.status === 401) {
 		log('Authorization failed');
 		mikan.login = false;
-		throw new Error('Authorization failed');
+		serverEventStarted = false;
+		await checklogin1st();
+		return;
 	} else {
 		throw new Error('Connection failed');
 	}
 
 } catch(error) {
 	log(`Error in server connection: ${error.message}`);
-	checklogin1st();
 	log(`Reconnecting in ${waitTime/1000}s...`);
-	retryCount++;
-	waitTime = Math.min((waitTime * 1.5).toFixed(2), maxWaitTime);
+	waitTime = Math.min(waitTime * 1.5, maxWaitTime);
 	
 	await new Promise(resolve => setTimeout(resolve, waitTime));
-	await connect();
 }
 }
-
-await connect();
 }
 function loadToken() {
 let t=JSON.parse(localStorage.getItem("token"));
@@ -429,9 +430,10 @@ if(arg["value"]!=""){
 		},
 		{
 			name:"Delete chapter",
-			func:()=>{
+			func:async()=>{
 				log("tableAction act:"+"deletechapter"+" val:"+e["chapterid"],true);
-				fetchApiData({type:"deletechapter",valueObj:{type:"deletechapter",chapteruid:e["chapterid"]}})
+				const deleteConfirm = await formWindow({title:"Are you sure to delete this chapter?",form:[{id:"description",name:"Deleting chapter will delete data from database only and will not delete file save on filesystem",type:"caption"}]});
+				if(deleteConfirm["status"]=="success"){await fetchApiData({type:"deletechapter",valueObj:{type:"deletechapter",chapteruid:e["chapterid"]}});checkPage()}
 			}
 		},
 	];return e});
@@ -442,39 +444,39 @@ if(arg["value"]!=""){
 			name:"Update to lastest chapter and download",
 			func: ()=>{
 				log("tableAction act:"+"updateanddllast"+" val:"+e["serieid"],true);
-				fetchApiData({type:"updateanddllast",valueObj:{type:"updateanddllast",provider:e["provider"],id:e["serieid"]}})
+				fetchApiData({type:"updateanddllast",valueObj:{type:"updateanddllast",seriesid:e["serieid"]}})
 			}
 		},
 		{
 			name:"Update to lastest chapter",
 			func: ()=>{
 				log("tableAction act:"+"updatechapter"+" val:"+e["serieid"],true);
-				fetchApiData({type:"updatechapter",valueObj:{type:"updatechapter",provider:e["provider"],id:e["serieid"]}})
+				fetchApiData({type:"updatechapter",valueObj:{type:"updatechapter",seriesid:e["serieid"]}})
 			}
 		},
 		{
 			name:"Download until lastest chapter",
 			func: ()=>{
 				log("tableAction act:"+"dllast"+" val:"+e["serieid"],true);
-				fetchApiData({type:"dllast",valueObj:{type:"dllast",provider:e["provider"],id:e["serieid"]}})
+				fetchApiData({type:"dllast",valueObj:{type:"dllast",seriesid:e["serieid"]}})
 			}
 		},
 		{
-			name:"Update serie info to lastest",
+			name:"Update series info to lastest",
 			func: ()=>{
 				log("tableAction act:"+"updateserie"+" val:"+e["serieid"],true);
-				fetchApiData({type:"updateserie",valueObj:{type:"updateserie",provider:e["provider"],id:e["serieid"]}})
+				fetchApiData({type:"updateserie",valueObj:{type:"updateserie",seriesid:e["serieid"]}})
 			}
 		},
 		{
 			name:"Update to lastest cover",
 			func: ()=>{
 				log("tableAction act:"+"updatecover"+" val:"+e["serieid"],true);
-				fetchApiData({type:"updatecover",valueObj:{type:"updatecover",provider:e["provider"],id:e["serieid"]}})
+				fetchApiData({type:"updatecover",valueObj:{type:"updatecover",seriesid:e["serieid"]}})
 			}
 		},
 		{
-			name:"Force save serie name",
+			name:"Force save series name",
 			func: async ()=>{
 				log("tableAction act:"+"forcename"+" val:"+e["serieid"],true);
 				const info = await formWindow({title:"Force use name", form:[{id:"name",name:"force name",type:"text"}]})
@@ -491,9 +493,10 @@ if(arg["value"]!=""){
 		},
 		{
 			name:"Delete series",
-			func:()=>{
-				log("tableAction act:"+"deleteseries"+" val:"+e["serieid"],true);
-				fetchApiData({type:"deleteseries",valueObj:{type:"deleteseries",seriesuid:e["serieid"]}})
+			func:async()=>{
+				log("tableAction act:"+"deletechapter"+" val:"+e["chapterid"],true);
+				const deleteConfirm = await formWindow({title:"Are you sure to delete this series?",form:[{id:"description",name:"Deleting series will delete data from database only and will not delete file save on filesystem",type:"caption"}]});
+				if(deleteConfirm["status"]=="success"){await fetchApiData({type:"deleteseries",valueObj:{type:"deleteseries",seriesuid:e["serieid"]}});checkPage()}
 			}
 		},
 		{
@@ -575,9 +578,9 @@ if(history.state != null && history.state.page == "progress"){
 		let tEle = t.querySelectorAll("[data-id='"+mikan.progress.updateNo[i]+"']");
 		if(tEle.length>1){
 			pInfo["status"] = pInfo["statusText"];
-			pInfo["serieid"] = pInfo["parent"];
+			pInfo["serieid"] = pInfo["parent_uid"];
 			delete pInfo["statusText"];
-			delete pInfo["parent"];
+			delete pInfo["parent_uid"];
 			const progressCol = ["progress","subprogress"];
 			for(let col=0; col<tEle.length; col++){
 				let dataCol = tEle[col].dataset.cols;
@@ -601,9 +604,9 @@ if(history.state != null && history.state.page == "progress"){
 			Object.keys(progressAll).forEach(e=>{
 				let ptmp = structuredClone(progressAll[e]);
 				ptmp["status"] = ptmp["statusText"];
-				ptmp["serieid"] = ptmp["parent"];
+				ptmp["serieid"] = ptmp["parent_uid"];
 				delete ptmp["statusText"];
-				delete ptmp["parent"];
+				delete ptmp["parent_uid"];
 				const progressCol = ["progress","subprogress"];
 				progressCol.forEach(pro=>{
 					const pCon = document.createElement("div");

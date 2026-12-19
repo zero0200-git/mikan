@@ -163,7 +163,7 @@ if("filterReturn" in arg){
  * @typedef {
  * "button" | "checkbox" | "color" | "date" | "email" | "file" | 
  * "number" | "password" | "range" | "search" | "text" | "url" |
- * "select"} formInputType
+ * "select" | "caption"} formInputType
  * 
  * @template {readonly {
  * id: string, type: formInputType, value?: string,
@@ -239,6 +239,13 @@ for(let i of arg["form"]){
 	input.type = i["type"];
 	input.dataset.id = i["id"];
 	if(k.includes("name")){inputLabel.innerHTML = i["name"]+": "}
+	if(k.includes("name")&&i["type"]=="caption"){
+		inputLabel.innerHTML = i["name"];
+		inputData.append(inputLabel);
+		formInput.push(input);
+		await new Promise(s => setTimeout(s, 40));
+		continue;
+	}
 	if(k.includes("disable")){input.disabled = i["disable"]}
 	if(k.includes("value")){input.value = i["value"]}
 	if(k.includes("value")&&i["type"]=="checkbox"){input.checked = Boolean(i["value"])}

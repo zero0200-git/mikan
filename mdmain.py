@@ -24,7 +24,7 @@ class MDMain:
 		return attr
 
 	def search(self,args):
-		return View(logged=self.logged).searchSerie(args)
+		return View(logged=self.logged).searchSeries(args)
 
 	def knownSeriesChapter(self,seriesid):
 		return View(logged=self.logged).knownSeriesChapter({"seriesid":seriesid})
@@ -48,7 +48,7 @@ class MDMain:
 		return Process(logged=self.logged).addSeries(args)
 
 	def updateSerie(self,args):
-		return Process(logged=self.logged).updateSerie(args)
+		return Process(logged=self.logged).updateSeries(args)
 
 	def addAuthor(self,args):
 		return Process(logged=self.logged).addAuthor(args)
@@ -60,7 +60,7 @@ class MDMain:
 		return Process(logged=self.logged).downloadAllChapter(args)
 
 	def markSerieH(self,args):
-		return Process(logged=self.logged).markSerieProp(args)
+		return Process(logged=self.logged).markSeriesProp(args)
 
 	def getAppBG(self):
 		return View(logged=self.logged).getAppBG()
@@ -72,10 +72,10 @@ class MDMain:
 		return Process(logged=self.logged).updateCover(args)
 
 	def getSerieInfo(self,args):
-		return View(logged=self.logged).getSerieInfo(args)
+		return View(logged=self.logged).getSeriesInfo(args)
 
 	def setForceName(self,args):
-		return Process(logged=self.logged).markSerieProp(args)
+		return Process(logged=self.logged).markSeriesProp(args)
 
 	def checkAllSeriesChapter(self):
 		return Process(logged=self.logged).getAllSeriesChapter()

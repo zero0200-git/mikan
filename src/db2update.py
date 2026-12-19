@@ -35,7 +35,7 @@ TABLES_V2 = {
 	"series": {
 		"uid":        {"pri":True,  "type":"varchar", "def":""},
 		"name":       {"pri":False, "type":"varchar", "def":""},
-		"forceName":  {"pri":False, "type":"varchar", "def":None},
+		"forcename":  {"pri":False, "type":"varchar", "def":None},
 		"image":      {"pri":False, "type":"blob",    "def":None},
 		"imageName":  {"pri":False, "type":"varchar", "def":""},
 		"fixedImage": {"pri":False, "type":"boolean", "def":0},
@@ -219,8 +219,8 @@ def migrateV1toV2(db, logged, keepOld=False) -> None:
 		if isDup("series", key): continue
 		uid = maps["series"][key] = newUid()
 		altIds += 1 if r["altId"] else 0
-		cur.execute("INSERT INTO series (uid,name,forceName,image,imageName,fixedImage,priority,h,nameWarn) VALUES (?,?,?,?,?,?,?,?,?)",
-				(uid, r["name"], r["forceName"], r["image"], r["imageName"], r["fixedImage"], r["priority"], r["h"], r["nameWarn"]))
+		cur.execute("INSERT INTO series (uid,name,forcename,image,imageName,fixedImage,priority,h,nameWarn) VALUES (?,?,?,?,?,?,?,?,?)",
+				(uid, r["name"], r["forcename"], r["image"], r["imageName"], r["fixedImage"], r["priority"], r["h"], r["nameWarn"]))
 		cur.execute("INSERT INTO series_ref (plugin,ext_id,series_uid,favorite,lastUpdate,lastCheck) VALUES (?,?,?,?,?,?)",
 				(src, r["id"], uid, r["favorite"], r["lastUpdate"], r["lastCheck"]))
 		for role in ("author", "artist"):

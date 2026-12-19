@@ -76,3 +76,7 @@ class PluginTemplate:
 			}]
 		}]
 		return out
+
+	def getSeriesExternalLink(self, serieid:str) -> str:
+		out = "https://www.example.com/"
+		return out

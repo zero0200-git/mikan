@@ -37,22 +37,21 @@ class Plugin(PluginTemplate):
 		if len(authordb)>0: out = True
 		return out
 
-	def _getAuthorName(self, args:dict) -> str:
+	def _getAuthorName(self, authorid:str) -> str | None:
 		checkInput = checkArg({
-			"input":args,
+			"input":{"authorid":authorid},
 			"context":[
 				{"var":"authorid", "type":str, "req":True}
 			]
 		})
 		if checkInput["status"]=="failed": raise Exception(checkInput["data"]["msg"])
-		input=checkInput["data"]["normal"]
 
 		authordb = Base().queryDB(
 			select=["author.name AS name"],
 			table=["author_ref LEFT JOIN author ON author.uid=author_ref.author_uid"],
-			where={"author_ref.ext_id":input["authorid"], "author_ref.plugin":self.name}
+			where={"author_ref.ext_id":authorid, "author_ref.plugin":self.name}
 		)
-		out = "Unknown"
+		out = None
 		if len(authordb)>0: out = authordb[0]["name"]
 		return out
 
@@ -92,7 +91,7 @@ class Plugin(PluginTemplate):
 		lang = [l.strip() for l in langstr.split(",") if l.strip()]
 		return lang
 
-	def _request(self,url,rtype,arg=None) -> Any:
+	def _request(self,url,rtype,arg:dict|None=None) -> Any:
 		if arg is None:
 			arg = {}
 		checkInput = checkArg({
@@ -107,9 +106,15 @@ class Plugin(PluginTemplate):
 		input=checkInput["data"]["normal"]
 
 		if input["rtype"] == "get":
-			return Base().requestGet(urllib.parse.urlparse(input["url"])._replace(query=urllib.parse.urlencode(input["arg"],doseq=True)).geturl())
+			if input["arg"] != None:
+				return Base().requestGet(urllib.parse.urlparse(input["url"])._replace(query=urllib.parse.urlencode(input["arg"],doseq=True)).geturl())
+			else:
+				return Base().requestGet(input["url"])
 		elif input["rtype"] == "post":
-			return Base().requestPost(urllib.parse.urlparse(input["url"]).geturl(), data=input["arg"])
+			if input["arg"] != None:
+				return Base().requestPost(urllib.parse.urlparse(input["url"]).geturl(), data=input["arg"])
+			else:
+				return Base().requestPost(input["url"])
 		else:
 			raise Exception("Unknown request type")
 
